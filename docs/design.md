@@ -22,6 +22,22 @@ Rapi, padat informasi, terpercaya. Cocok untuk dashboard dan tool bisnis.
 | `warning` | `#D97706` | Peringatan |
 | `danger` | `#DC2626` | Error, aksi hapus |
 
+### Arah khusus halaman Goals
+
+Halaman Goals memakai komposisi hijau gelap, panel krem, dan aksen lime dari referensi visual. Hero dan canvas konten menjadi hijau gelap pada tema gelap; kartu tujuan tetap mudah dibaca pada tema terang dan memakai panel hijau pada tema gelap. Aksen lime menandai tindakan utama, progres, dan milestone yang dicentang. Headline dan aksi di kiri memandu pembuatan tujuan, ringkasan aktual di kanan menjawab status, lalu grid dua kolom di desktop dan satu kolom di mobile memudahkan membandingkan tujuan dengan aman. Kartu dibuat seragam karena tiap tujuan punya informasi yang sama; shadow hanya dipakai pada dialog untuk memisahkannya dari overlay.
+
+| Token | Hex | Dipakai untuk |
+|---|---|---|
+| `goals-forest` | `#1B2A25` | Latar hero dan dialog halaman Goals |
+| `goals-panel` | `#263730` | Panel ringkasan dan kartu pada tema gelap |
+| `goals-line` | `#45554C` | Garis pemisah pada panel gelap |
+| `goals-cream` | `#F0EEE5` | Permukaan kartu pada tema terang dan teks di atas panel gelap |
+| `goals-muted` | `#B8BDB3` | Teks sekunder pada permukaan gelap |
+| `goals-lime` | `#D6E66F` | Aksi utama dan indikator progres |
+| `goals-ink` | `#18221D` | Teks pada permukaan lime |
+
+Radius panel Goals: `20px`; radius kartu: `12px`. Radius kontrol tetap mengikuti radius dasar `6px`.
+
 ### Skala shade (50 paling terang, 950 paling gelap; 500 = warna dasar)
 
 | Token | 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950 |

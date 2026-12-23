@@ -39,6 +39,15 @@
   --color-neutral-950: #07090D;
   --color-background: #F8FAFC;
   --color-surface: #FFFFFF;
+  --color-goals-forest: #1B2A25;
+  --color-goals-panel: #263730;
+  --color-goals-line: #45554C;
+  --color-goals-cream: #F0EEE5;
+  --color-goals-muted: #B8BDB3;
+  --color-goals-lime: #D6E66F;
+  --color-goals-ink: #18221D;
+  --radius-goals-panel: 1.25rem;
+  --radius-goals-card: 0.75rem;
   --color-on-primary: #0A0A0A;
   --color-success: #16A34A;
   --color-warning: #D97706;
@@ -88,10 +97,75 @@
 
 h1, h2, h3, h4 { font-family: var(--font-heading); }
 
+@layer base {
+  :where(a[href], button:not(:disabled), label[for], label:has(input:not(:disabled)), input[type="checkbox"]:not(:disabled), input[type="radio"]:not(:disabled), select:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  :where(button:disabled, input:disabled, select:disabled, textarea:disabled) {
+    cursor: not-allowed;
+  }
+}
+
+.goals-dialog {
+  border-color: var(--color-goals-line);
+  background: var(--color-goals-forest);
+  color: var(--color-goals-cream);
+}
+
+.goals-dialog .text-muted {
+  color: var(--color-goals-muted);
+}
+
+.goals-dialog input,
+.goals-dialog select,
+.goals-dialog textarea {
+  border-color: var(--color-goals-line);
+  background: var(--color-goals-panel);
+  color: var(--color-goals-cream);
+}
+
+.goals-dialog input::placeholder,
+.goals-dialog textarea::placeholder {
+  color: var(--color-goals-muted);
+}
+
+.goals-dialog button[type="submit"] {
+  border-color: transparent;
+  background: var(--color-goals-lime);
+  color: var(--color-goals-ink);
+}
+
+.goals-dialog button[type="submit"]:hover {
+  background: color-mix(in srgb, var(--color-goals-lime) 90%, transparent);
+}
+
+.goals-dialog :focus-visible {
+  outline-color: var(--color-goals-lime);
+}
+
+#main:has(.goals-page) {
+  min-height: 100dvh;
+}
+
+.dark #main:has(.goals-page) {
+  background-color: var(--color-goals-forest);
+}
+
+.goals-page button:not(:disabled):active,
+.goals-dialog button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .goals-page button:not(:disabled):active,
+  .goals-dialog button:not(:disabled):active {
+    transform: none;
   }
 }

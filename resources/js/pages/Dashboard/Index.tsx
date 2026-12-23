@@ -1,123 +1,424 @@
-import { Link, usePage } from '@inertiajs/react';
-import { BookOpen, CalendarPlus, CheckCircle2, Clock, Flame, Lightbulb, PlusCircle, Sparkles, Target, Timer, Trophy } from 'lucide-react';
+import { Head, Link, usePage } from '@inertiajs/react';
+import { Plus, Timer } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { HabitCheck } from '@/components/shared/habit-check';
-import { BarChart } from '@/components/shared/charts';
-import { EmptyState, PageHeader, StatCard } from '@/components/shared/page';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { DAY_LABELS, fmtDate, fmtMinutes, greeting, parseDate } from '@/lib/format';
+import { fmtDate, fmtMinutes, greeting } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import type { Activity, DailyGoal, Goal, HabitToday, Insight, Schedule, SeriesPoint, Shared } from '@/types';
 
 interface Props {
-    stats: { total_minutes: number; today_minutes: number; week_minutes: number; streak: { current: number; longest: number; studied_today: boolean } };
-    daily_goal: DailyGoal; habits: HabitToday[]; goals: Goal[]; schedule: Schedule[]; recent: Activity[];
-    weekly_chart: SeriesPoint[]; insights: Insight[];
+    stats: {
+        total_minutes: number;
+        today_minutes: number;
+        week_minutes: number;
+        streak: { current: number; longest: number; studied_today: boolean };
+    };
+    daily_goal: DailyGoal;
+    habits: HabitToday[];
+    goals: Goal[];
+    schedule: Schedule[];
+    recent: Activity[];
+    weekly_chart: SeriesPoint[];
+    insights: Insight[];
 }
 
 const statusTone = { upcoming: 'info', completed: 'success', missed: 'danger' } as const;
-const statusLabel = { upcoming: 'Akan datang', completed: 'Selesai', missed: 'Terlewat', planned: 'Direncanakan', in_progress: 'Berjalan', not_started: 'Belum mulai' } as const;
+const statusLabel = { upcoming: 'Akan datang', completed: 'Selesai', missed: 'Terlewat' } as const;
 
-export default function Dashboard({ stats, daily_goal, habits, goals, schedule, recent, weekly_chart, insights }: Props) {
+/*
+ * Hierarki visual: Daily Focus (satu-satunya permukaan berbingkai) > aktivitas hari ini (judul tegas, list)
+ * > statistik (label redup, angka sedang) > riwayat (baris ringkas). Jarak antar-section sengaja tidak seragam:
+ * header menempel ke Daily Focus, statistik mengikutinya, blok list dipisah whitespace lebih lebar.
+ */
+
+/** Judul section berbasis list: garis tipis di bawah, aksi teks di kanan. */
+function SectionHeader({
+    id,
+    title,
+    meta,
+    href,
+    linkLabel,
+    quiet = false,
+}: {
+    id: string;
+    title: string;
+    meta?: string;
+    href: string;
+    linkLabel: string;
+    quiet?: boolean;
+}) {
+    return (
+        <div className="flex items-baseline justify-between gap-3 border-b border-line pb-2.5">
+            <div className="flex min-w-0 items-baseline gap-2.5">
+                <h2
+                    id={id}
+                    className={cn(
+                        'font-heading',
+                        quiet ? 'text-sm font-medium text-muted' : 'text-base font-semibold text-fg',
+                    )}
+                >
+                    {title}
+                </h2>
+                {meta && <span className="text-xs font-medium tabular-nums text-muted">{meta}</span>}
+            </div>
+            <Link
+                href={href}
+                className="-my-3 inline-flex min-h-11 shrink-0 items-center rounded-base px-1 text-xs font-medium text-accent hover:underline"
+            >
+                {linkLabel}
+            </Link>
+        </div>
+    );
+}
+
+/** Waktu sekarang, diperbarui tepat di setiap pergantian menit (jam tidak menampilkan detik). */
+function useNow(): Date {
+    const [now, setNow] = useState(() => new Date());
+    useEffect(() => {
+        let timer: ReturnType<typeof setTimeout>;
+        const tick = () => {
+            const current = new Date();
+            setNow(current);
+            timer = setTimeout(tick, 60_000 - (current.getSeconds() * 1000 + current.getMilliseconds()));
+        };
+        timer = setTimeout(tick, 60_000 - (Date.now() % 60_000));
+        return () => clearTimeout(timer);
+    }, []);
+    return now;
+}
+
+/** Empty state list: sebab + satu aksi yang mengisinya. */
+function EmptyRow({ text, href, action }: { text: string; href: string; action: string }) {
+    return (
+        <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-4 text-sm text-muted">
+            <span>{text}</span>
+            <Link href={href} className="-my-3 inline-flex min-h-11 items-center font-medium text-accent hover:underline">
+                {action}
+            </Link>
+        </p>
+    );
+}
+
+export default function Dashboard({ stats, daily_goal, habits, schedule, recent }: Props) {
     const { auth, app } = usePage<Shared>().props;
     const tz = auth.user?.timezone ?? 'UTC';
-    const today = new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: tz });
-    const xp = app!.xp;
+    const firstName = auth.user?.name.split(' ')[0] ?? '';
+    const now = useNow();
+    const today = now.toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+        timeZone: tz,
+    });
+    const clock = now.toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+        timeZone: tz,
+        timeZoneName: 'short',
+    });
+    const xp = app?.xp ?? null;
     const doneHabits = habits.filter((h) => h.completed).length;
+    const doneSchedule = schedule.filter((s) => s.status === 'completed').length;
+    const recentItems = recent.slice(0, 3);
+
+    const minutesGoal = daily_goal.indicators.find((i) => i.key === 'minutes');
+    const otherIndicators = daily_goal.indicators.filter((i) => i.key !== 'minutes');
+    const hasDailyGoal = daily_goal.indicators.length > 0;
+    const targetMinutes = minutesGoal?.target ?? null;
+    const currentMinutes = minutesGoal?.current ?? stats.today_minutes;
+    const remainingMinutes = targetMinutes !== null ? Math.max(0, targetMinutes - currentMinutes) : null;
+    const focusPercent = Math.min(100, Math.round((minutesGoal ? minutesGoal.ratio : (daily_goal.ratio ?? 0)) * 100));
+    const goalReached = minutesGoal ? remainingMinutes === 0 : daily_goal.achieved;
 
     return (
-        <>
-            <PageHeader title={`${greeting(tz)}, ${auth.user?.name.split(' ')[0]}`} description={today}
-                actions={<><Button asChild><Link href="/focus"><Timer className="size-4" aria-hidden />Mulai fokus</Link></Button><Button asChild variant="outline"><Link href="/learning"><PlusCircle className="size-4" aria-hidden />Catat aktivitas</Link></Button></>} />
+        <div className="pb-6">
+            <Head title="Dashboard" />
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                <StatCard icon={Trophy} label="Level & XP" value={`Level ${xp.level}`} hint={`${xp.xp} XP total`} />
-                <StatCard icon={Clock} label="Total waktu belajar" value={fmtMinutes(stats.total_minutes)} hint={`Hari ini ${fmtMinutes(stats.today_minutes)}`} />
-                <StatCard icon={Flame} label="Study streak" value={`${stats.streak.current} hari`} hint={stats.streak.studied_today ? `Terpanjang ${stats.streak.longest} hari` : stats.streak.current > 0 ? 'Belajar hari ini untuk menjaga streak' : `Terpanjang ${stats.streak.longest} hari`} />
-                <Card className="sm:p-4">
-                    <p className="text-sm text-muted">XP menuju level {xp.level + 1}</p>
-                    <p className="font-heading text-2xl font-semibold tabular-nums">{xp.into_level}<span className="text-base font-normal text-muted"> / {xp.needed}</span></p>
-                    <Progress className="mt-2" value={xp.progress * 100} label="Progres XP" />
-                </Card>
-            </div>
+            {/* A. Welcome header: orientasi, bukan elemen terbesar. */}
+            <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0">
+                    <h1 className="font-heading text-xl font-semibold tracking-tight text-fg sm:text-2xl">
+                        {greeting(tz, now)}
+                        {firstName && `, ${firstName}`}
+                    </h1>
+                    <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm text-muted">
+                        <span>{today}</span>
+                        <span aria-hidden>·</span>
+                        <time dateTime={now.toISOString()} className="font-medium tabular-nums text-fg">
+                            {clock}
+                        </time>
+                    </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:flex">
+                    <Button asChild>
+                        <Link href="/focus">
+                            <Timer className="size-4" aria-hidden />
+                            Start Focus
+                        </Link>
+                    </Button>
+                    <Button asChild variant="secondary">
+                        <Link href="/learning">
+                            <Plus className="size-4" aria-hidden />
+                            Log Learning
+                        </Link>
+                    </Button>
+                </div>
+            </header>
 
-            <div className="mt-4 grid gap-4 lg:grid-cols-3">
-                <Card className="lg:col-span-2">
-                    <CardTitle>Aktivitas 7 hari terakhir</CardTitle>
-                    <p className="mb-4 text-sm text-muted">Minggu ini: {fmtMinutes(stats.week_minutes)} belajar</p>
-                    {weekly_chart.every((d) => d.minutes === 0)
-                        ? <EmptyState icon={BookOpen} title="Belum ada aktivitas" description="Catat aktivitas atau selesaikan sesi fokus untuk melihat grafik mingguan." />
-                        : <BarChart data={weekly_chart.map((d) => ({ label: DAY_LABELS[(parseDate(d.date).getDay() + 6) % 7], value: d.minutes }))} />}
-                </Card>
+            {/* B. Daily Focus: satu-satunya card, karena ini jawaban utama "sudah sejauh apa hari ini". */}
+            <section
+                aria-labelledby="daily-focus-heading"
+                className="mt-6 rounded-base border border-line bg-card px-5 py-6 sm:px-8 sm:py-7"
+            >
+                <h2 id="daily-focus-heading" className="font-heading text-sm font-medium text-muted">
+                    Today&apos;s Learning Goal
+                </h2>
 
-                <Card>
-                    <CardTitle>Target harian</CardTitle>
-                    {daily_goal.indicators.length === 0 ? (
-                        <p className="mt-3 text-sm text-muted">Belum ada indikator aktif. <Link href="/settings" className="text-accent underline">Atur target harian</Link>.</p>
-                    ) : (
-                        <div className="mt-3 space-y-3">
-                            <p className="font-heading text-3xl font-semibold tabular-nums">{Math.round((daily_goal.ratio ?? 0) * 100)}%{daily_goal.achieved && <Sparkles className="ml-2 inline size-5 text-accent" aria-label="Tercapai" />}</p>
-                            {daily_goal.indicators.map((i) => (
-                                <div key={i.key}>
-                                    <div className="mb-1 flex justify-between text-sm"><span>{i.label}</span><span className="tabular-nums text-muted">{i.current}/{i.target} {i.unit}</span></div>
-                                    <Progress value={i.ratio * 100} label={i.label} />
-                                </div>
-                            ))}
+                {hasDailyGoal ? (
+                    <>
+                        <div className="mt-2 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+                            <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                                <span className="font-heading text-3xl font-semibold tracking-tight tabular-nums text-fg sm:text-4xl">
+                                    {fmtMinutes(currentMinutes)}
+                                </span>
+                                <span className="text-sm tabular-nums text-muted">
+                                    {targetMinutes !== null
+                                        ? `dari target ${fmtMinutes(targetMinutes)}`
+                                        : 'belajar hari ini'}
+                                </span>
+                            </p>
+                            <p className="text-sm tabular-nums text-muted">
+                                <span className="font-heading text-2xl font-semibold text-fg">{focusPercent}%</span>{' '}
+                                {goalReached ? 'tercapai, target selesai' : 'tercapai'}
+                            </p>
                         </div>
-                    )}
-                </Card>
 
-                <Card>
-                    <div className="mb-3 flex items-center justify-between"><CardTitle>Habit hari ini</CardTitle><span className="text-sm text-muted tabular-nums">{doneHabits}/{habits.length}</span></div>
-                    {habits.length === 0 ? <EmptyState icon={CheckCircle2} title="Tidak ada habit hari ini" action={<Button asChild size="sm" variant="outline"><Link href="/habits">Kelola habit</Link></Button>} /> : (
-                        <ul className="space-y-3">
-                            {habits.map((h) => (
-                                <li key={h.id} className="flex items-center gap-3">
-                                    <HabitCheck habit={h} />
-                                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{h.name}</p>{h.frequency === 'weekly' && <p className="text-xs text-muted">{h.week_done}/{h.weekly_target} minggu ini</p>}</div>
+                        <Progress className="mt-5 h-2" value={focusPercent} label="Progres target belajar hari ini" />
+
+                        {targetMinutes !== null ? (
+                            <dl className="mt-6 grid grid-cols-3 gap-4 border-t border-line pt-4 sm:max-w-md">
+                                <div>
+                                    <dt className="text-xs text-muted">Target</dt>
+                                    <dd className="mt-0.5 text-sm font-medium tabular-nums text-fg">
+                                        {fmtMinutes(targetMinutes)}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-muted">Tercapai</dt>
+                                    <dd className="mt-0.5 text-sm font-medium tabular-nums text-fg">
+                                        {fmtMinutes(currentMinutes)}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-xs text-muted">Sisa</dt>
+                                    <dd className="mt-0.5 text-sm font-medium tabular-nums text-fg">
+                                        {remainingMinutes ? fmtMinutes(remainingMinutes) : 'Selesai'}
+                                    </dd>
+                                </div>
+                            </dl>
+                        ) : (
+                            <p className="mt-6 border-t border-line pt-4 text-sm text-muted">
+                                Target durasi belajar belum diatur.{' '}
+                                <Link href="/settings" className="font-medium text-accent hover:underline">
+                                    Atur di Settings
+                                </Link>
+                            </p>
+                        )}
+
+                        {otherIndicators.length > 0 && (
+                            <p className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs tabular-nums text-muted">
+                                {otherIndicators.map((ind) => (
+                                    <span key={ind.key}>
+                                        {ind.label}{' '}
+                                        <span className="font-medium text-fg">
+                                            {ind.current}/{ind.target}
+                                        </span>{' '}
+                                        {ind.unit}
+                                    </span>
+                                ))}
+                            </p>
+                        )}
+                    </>
+                ) : (
+                    <div className="mt-2">
+                        <p className="font-heading text-xl font-semibold text-fg">Belum ada target harian</p>
+                        <p className="mt-1.5 max-w-prose text-sm text-muted">
+                            Hari ini kamu sudah belajar{' '}
+                            <span className="font-medium tabular-nums text-fg">{fmtMinutes(stats.today_minutes)}</span>.
+                            Tentukan target durasi, sesi fokus, atau habit harian agar progresnya terukur di sini.{' '}
+                            <Link href="/settings" className="font-medium text-accent hover:underline">
+                                Atur di Settings
+                            </Link>
+                        </p>
+                    </div>
+                )}
+            </section>
+
+            {/* C. Quick Statistics: sekunder, label redup dan angka ukuran sedang, tanpa card. */}
+            <section aria-labelledby="stats-heading" className="mt-8">
+                <SectionHeader id="stats-heading" title="Ringkasan" href="/analytics" linkLabel="Lihat Analytics" quiet />
+                <dl className="grid grid-cols-2 sm:grid-cols-3">
+                    <div className="py-4 pr-4 sm:pr-6">
+                        <dt className="text-xs text-muted">Study Time Today</dt>
+                        <dd className="mt-1 font-heading text-lg font-semibold tabular-nums text-fg">
+                            {fmtMinutes(stats.today_minutes)}
+                        </dd>
+                        <dd className="text-xs tabular-nums text-muted">Minggu ini {fmtMinutes(stats.week_minutes)}</dd>
+                    </div>
+
+                    <div className="border-l border-line py-4 pl-4 sm:px-6">
+                        <dt className="text-xs text-muted">Current Study Streak</dt>
+                        <dd className="mt-1 font-heading text-lg font-semibold tabular-nums text-fg">
+                            {stats.streak.current} hari
+                        </dd>
+                        <dd className="text-xs text-muted">
+                            {!stats.streak.studied_today && stats.streak.current > 0
+                                ? 'Belajar hari ini untuk menjaga streak'
+                                : `Terpanjang ${stats.streak.longest} hari`}
+                        </dd>
+                    </div>
+
+                    <div className="col-span-2 border-t border-line py-4 sm:col-span-1 sm:border-t-0 sm:border-l sm:pl-6">
+                        <dt className="text-xs text-muted">Level &amp; XP Progress</dt>
+                        {xp ? (
+                            <>
+                                <dd className="mt-1 flex items-baseline justify-between gap-2">
+                                    <span className="font-heading text-lg font-semibold tabular-nums text-fg">
+                                        Level {xp.level}
+                                    </span>
+                                    <span className="text-xs tabular-nums text-muted">{xp.xp} XP total</span>
+                                </dd>
+                                <dd className="mt-1.5">
+                                    <Progress value={xp.progress * 100} className="h-1.5" label="Progres XP ke level berikutnya" />
+                                    <p className="mt-1 text-xs tabular-nums text-muted">
+                                        {xp.into_level}/{xp.needed} XP ke level {xp.level + 1}
+                                    </p>
+                                </dd>
+                            </>
+                        ) : (
+                            <dd className="mt-1 text-sm text-muted">Data XP belum tersedia.</dd>
+                        )}
+                    </div>
+                </dl>
+            </section>
+
+            {/* D. Today's Activities: prioritas kedua, judul tegas dan list bergaris tipis. */}
+            <section aria-label="Aktivitas hari ini" className="mt-12 grid gap-10 lg:grid-cols-2 lg:gap-12">
+                <div>
+                    <SectionHeader
+                        id="habits-heading"
+                        title="Today's Habits"
+                        meta={habits.length > 0 ? `${doneHabits}/${habits.length} selesai` : undefined}
+                        href="/habits"
+                        linkLabel="Kelola"
+                    />
+                    {habits.length === 0 ? (
+                        <EmptyRow text="Tidak ada habit yang dijadwalkan hari ini." href="/habits" action="Atur habit" />
+                    ) : (
+                        <ul aria-labelledby="habits-heading" className="divide-y divide-line">
+                            {habits.map((h) => {
+                                const detail =
+                                    h.frequency === 'weekly'
+                                        ? `${h.week_done}/${h.weekly_target} minggu ini`
+                                        : h.category;
+                                return (
+                                    <li key={h.id} className="flex items-center gap-3 py-2.5">
+                                        <HabitCheck habit={h} />
+                                        <div className="min-w-0 flex-1">
+                                            <p
+                                                className={cn(
+                                                    'truncate text-sm font-medium transition-colors',
+                                                    h.completed ? 'text-muted line-through' : 'text-fg',
+                                                )}
+                                            >
+                                                {h.name}
+                                            </p>
+                                            {detail && <p className="truncate text-xs tabular-nums text-muted">{detail}</p>}
+                                        </div>
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
+                </div>
+
+                <div>
+                    <SectionHeader
+                        id="schedule-heading"
+                        title="Today's Schedule"
+                        meta={schedule.length > 0 ? `${doneSchedule}/${schedule.length} selesai` : undefined}
+                        href="/planner"
+                        linkLabel="Planner"
+                    />
+                    {schedule.length === 0 ? (
+                        <EmptyRow text="Belum ada jadwal belajar hari ini." href="/planner" action="Tambah jadwal" />
+                    ) : (
+                        <ul aria-labelledby="schedule-heading" className="divide-y divide-line">
+                            {schedule.map((s) => (
+                                <li key={s.id} className="grid grid-cols-[3.25rem_1fr_auto] items-center gap-3 py-3 sm:gap-4">
+                                    <p className="text-xs leading-tight tabular-nums text-muted">
+                                        <span className="block font-medium text-fg">{s.start_time}</span>
+                                        <span className="block">{s.end_time}</span>
+                                    </p>
+                                    <div className="min-w-0">
+                                        <p
+                                            className={cn(
+                                                'truncate text-sm font-medium',
+                                                s.status === 'upcoming' ? 'text-fg' : 'text-muted',
+                                            )}
+                                        >
+                                            {s.title}
+                                        </p>
+                                        {(s.goal ?? s.topic) && (
+                                            <p className="truncate text-xs text-muted">{s.goal ?? s.topic}</p>
+                                        )}
+                                    </div>
+                                    <Badge tone={statusTone[s.status]}>{statusLabel[s.status]}</Badge>
                                 </li>
                             ))}
                         </ul>
                     )}
-                </Card>
+                </div>
+            </section>
 
-                <Card>
-                    <div className="mb-3 flex items-center justify-between"><CardTitle>Jadwal hari ini</CardTitle><Link href="/planner" className="text-sm text-accent underline">Planner</Link></div>
-                    {schedule.length === 0 ? <EmptyState icon={CalendarPlus} title="Belum ada jadwal" description="Rencanakan sesi belajar hari ini." /> : (
-                        <ul className="space-y-3">{schedule.map((s) => (
-                            <li key={s.id} className="flex items-start justify-between gap-2"><div><p className="text-sm font-medium">{s.title}</p><p className="text-xs tabular-nums text-muted">{s.start_time}–{s.end_time}</p></div><Badge tone={statusTone[s.status]}>{statusLabel[s.status]}</Badge></li>
-                        ))}</ul>
-                    )}
-                </Card>
-
-                <Card>
-                    <div className="mb-3 flex items-center justify-between"><CardTitle>Progres goal</CardTitle><Link href="/goals" className="text-sm text-accent underline">Semua</Link></div>
-                    {goals.length === 0 ? <EmptyState icon={Target} title="Belum ada goal aktif" /> : (
-                        <ul className="space-y-4">{goals.map((g) => (
-                            <li key={g.id}><div className="mb-1 flex justify-between gap-2 text-sm"><span className="truncate font-medium">{g.name}</span><span className="tabular-nums text-muted">{g.current_value}/{g.target_value} {g.unit}</span></div><Progress value={g.percent} label={g.name} /></li>
-                        ))}</ul>
-                    )}
-                </Card>
-
-                <Card className="lg:col-span-2">
-                    <div className="mb-3 flex items-center justify-between"><CardTitle>Aktivitas terbaru</CardTitle><Link href="/learning" className="text-sm text-accent underline">Riwayat</Link></div>
-                    {recent.length === 0 ? <EmptyState icon={BookOpen} title="Belum ada aktivitas belajar" description="Mulai dengan mencatat aktivitas pertamamu." action={<Button asChild size="sm"><Link href="/learning">Catat aktivitas</Link></Button>} /> : (
-                        <ul className="divide-y divide-line">{recent.map((a) => (
-                            <li key={a.id} className="flex items-center justify-between gap-3 py-2.5"><div className="min-w-0"><p className="truncate text-sm font-medium">{a.title}</p><p className="text-xs text-muted">{a.category} · {fmtDate(a.activity_date)}</p></div><span className="shrink-0 text-sm tabular-nums">{fmtMinutes(a.duration_minutes)}</span></li>
-                        ))}</ul>
-                    )}
-                </Card>
-
-                <Card>
-                    <CardTitle>Insight mingguan</CardTitle>
-                    {insights.length === 0 ? <p className="mt-3 text-sm text-muted">Data belum cukup untuk membuat insight. Insight muncul setelah ada riwayat belajar minimal dua minggu.</p> : (
-                        <ul className="mt-3 space-y-3">{insights.map((i) => (
-                            <li key={i.key} className="flex gap-2"><Lightbulb className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden /><div><p className="text-sm">{i.text}</p><p className="text-xs text-muted">{i.basis}</p></div></li>
-                        ))}</ul>
-                    )}
-                </Card>
-            </div>
-        </>
+            {/* E. Recent Learning Activities: maksimal 3, baris ringkas seperti tabel di desktop. */}
+            <section aria-labelledby="recent-learning-heading" className="mt-12">
+                <SectionHeader
+                    id="recent-learning-heading"
+                    title="Recent Learning Activities"
+                    href="/learning"
+                    linkLabel="View All"
+                />
+                {recentItems.length === 0 ? (
+                    <EmptyRow text="Belum ada aktivitas belajar yang tercatat." href="/learning" action="Catat sekarang" />
+                ) : (
+                    <ul className="divide-y divide-line">
+                        {recentItems.map((a) => (
+                            <li
+                                key={a.id}
+                                className="flex items-center justify-between gap-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_10rem_7rem_4.5rem]"
+                            >
+                                <div className="min-w-0">
+                                    <p className="truncate text-sm font-medium text-fg">{a.title}</p>
+                                    <p className="truncate text-xs text-muted sm:hidden">
+                                        {[a.category, fmtDate(a.activity_date)].filter(Boolean).join(' · ')}
+                                    </p>
+                                </div>
+                                <p className="hidden truncate text-sm text-muted sm:block">{a.category}</p>
+                                <p className="hidden text-sm tabular-nums text-muted sm:block">{fmtDate(a.activity_date)}</p>
+                                <p className="shrink-0 text-right text-sm font-medium tabular-nums text-fg">
+                                    {fmtMinutes(a.duration_minutes)}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+            </section>
+        </div>
     );
 }

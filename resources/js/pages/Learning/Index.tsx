@@ -56,15 +56,13 @@ export default function LearningIndex({ activities, filters, categories, goals, 
             <PageHeader title="Learning Tracker" description="Catat dan telusuri riwayat aktivitas belajarmu."
                 actions={<Button onClick={() => { setEditing(null); setOpen(true); }}><Plus className="size-4" aria-hidden />Tambah aktivitas</Button>} />
 
-            <Card className="mb-4 sm:p-4">
-                <form role="search" onSubmit={(e) => { e.preventDefault(); apply({ q }); }} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
-                    <div className="relative lg:col-span-2"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><Input aria-label="Cari judul atau topik" placeholder="Cari judul atau topik" className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-                    <Select aria-label="Filter kategori" value={filters.category_id ?? ''} onChange={(e) => apply({ category_id: e.target.value })}><option value="">Semua kategori</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
-                    <Select aria-label="Filter status" value={filters.status ?? ''} onChange={(e) => apply({ status: e.target.value })}><option value="">Semua status</option><option value="planned">Direncanakan</option><option value="in_progress">Berjalan</option><option value="completed">Selesai</option></Select>
-                    <Input type="date" aria-label="Dari tanggal" value={filters.from ?? ''} onChange={(e) => apply({ from: e.target.value })} />
-                    <Input type="date" aria-label="Sampai tanggal" value={filters.to ?? ''} onChange={(e) => apply({ to: e.target.value })} />
-                </form>
-            </Card>
+            <form role="search" onSubmit={(e) => { e.preventDefault(); apply({ q }); }} className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+                <div className="relative lg:col-span-2"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden /><Input aria-label="Cari judul atau topik" placeholder="Cari judul atau topik" className="pl-9" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+                <Select aria-label="Filter kategori" value={filters.category_id ?? ''} onChange={(e) => apply({ category_id: e.target.value })}><option value="">Semua kategori</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
+                <Select aria-label="Filter status" value={filters.status ?? ''} onChange={(e) => apply({ status: e.target.value })}><option value="">Semua status</option><option value="planned">Direncanakan</option><option value="in_progress">Berjalan</option><option value="completed">Selesai</option></Select>
+                <Input type="date" aria-label="Dari tanggal" value={filters.from ?? ''} onChange={(e) => apply({ from: e.target.value })} />
+                <Input type="date" aria-label="Sampai tanggal" value={filters.to ?? ''} onChange={(e) => apply({ to: e.target.value })} />
+            </form>
 
             {activities.data.length === 0 ? (
                 <EmptyState icon={BookOpen} title={Object.values(filters).some(Boolean) ? 'Tidak ada aktivitas yang cocok' : 'Belum ada aktivitas belajar'} description="Catat aktivitas pertamamu untuk mulai mengumpulkan XP dan streak."
@@ -78,7 +76,7 @@ export default function LearningIndex({ activities, filters, categories, goals, 
                             </thead>
                             <tbody className="divide-y divide-line">
                                 {activities.data.map((a) => (
-                                    <tr key={a.id}>
+                                    <tr key={a.id} className="transition-colors hover:bg-subtle/40">
                                         <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{fmtDate(a.activity_date)}</td>
                                         <td className="px-3 py-2.5"><p className="font-medium">{a.title}</p>{(a.topic || a.goal) && <p className="text-xs text-muted">{[a.topic, a.goal && `Goal: ${a.goal}`].filter(Boolean).join(' · ')}</p>}</td>
                                         <td className="px-3 py-2.5">{a.category}</td>
